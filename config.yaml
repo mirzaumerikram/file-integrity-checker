@@ -1,0 +1,55 @@
+# File Integrity Checker Configuration
+
+# Application Settings
+app:
+  name: "File Integrity Checker"
+  version: "1.0.0"
+  theme: "dark-blue"
+
+# Monitoring Settings
+monitoring:
+  default_algorithm: "SHA-256"
+  recursive: true
+  ignore_patterns:
+    - "*.tmp"
+    - "*.log"
+    - "*.swp"
+    - "~*"
+    - ".DS_Store"
+    - "Thumbs.db"
+  
+# Alert Settings
+alerts:
+  enable_sound: true
+  enable_notifications: true
+  severity_levels:
+    info: "#4CAF50"      # Green
+    warning: "#FFC107"   # Yellow
+    high: "#FF9800"      # Orange
+    critical: "#F44336"  # Red
+
+# Threat Intelligence
+threat_detection:
+  suspicious_extensions:
+    - ".exe"
+    - ".dll"
+    - ".bat"
+    - ".ps1"
+    - ".vbs"
+    - ".scr"
+    - ".cmd"
+    - ".com"
+  rapid_change_threshold: 10  # Number of files changed in 1 minute
+  
+# Logging Settings
+logging:
+  format: "json"
+  max_file_size_mb: 10
+  backup_count: 5
+  log_directory: "data/logs"
+
+# Baseline Settings
+baseline:
+  directory: "data/baselines"
+  auto_create: false
+  max_versions: 10
