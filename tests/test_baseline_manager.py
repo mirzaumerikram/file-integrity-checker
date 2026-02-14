@@ -8,13 +8,13 @@ from pathlib import Path
 import tempfile
 import shutil
 import os
-from src.core.baseline_manager import (
+from core.baseline_manager import (
     BaselineManager,
     FileSnapshot,
     BaselineMetadata,
     ComparisonResult
 )
-from src.core.hash_engine import HashAlgorithm
+from core.hash_engine import HashAlgorithm
 
 
 class TestBaselineManager:

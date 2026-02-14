@@ -91,7 +91,21 @@ class ThreatAnalyzer:
             rapid_change_threshold: Number of changes to trigger rapid change alert
             time_window_seconds: Time window for rapid change detection
         """
-        self.rapid_change_threshold = rapid_change_threshold
+        # Load config if available
+        try:
+            from utils.config import config
+            self.rapid_change_threshold = config.get('threat_detection.rapid_change_threshold', rapid_change_threshold)
+            
+            # Update suspicious extensions from config
+            config_extensions = config.get('threat_detection.suspicious_extensions', [])
+            if config_extensions:
+                # Merge with existing or override? Let's merge for safety.
+                for ext in config_extensions:
+                    if ext not in self.SUSPICIOUS_EXTENSIONS:
+                        self.SUSPICIOUS_EXTENSIONS[ext] = "Suspicious file (Configured)"
+        except ImportError:
+            self.rapid_change_threshold = rapid_change_threshold
+
         self.time_window_seconds = time_window_seconds
         
         # Track recent events for rapid change detection
@@ -169,6 +183,13 @@ class ThreatAnalyzer:
                     
             except Exception:
                 pass
+        
+        # Check for deletions
+        if event_type == 'deleted':
+            reasons.append("File deleted - potential integrity loss")
+            score += 20  # Minimum WARNING severity
+            recommendations.append("Verify if deletion was authorized")
+            recommendations.append("Restore file from backup if necessary")
         
         # Check for rapid changes (ransomware behavior)
         rapid_change_count = self._count_recent_changes()

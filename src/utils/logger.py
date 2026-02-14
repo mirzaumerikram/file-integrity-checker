@@ -72,10 +72,23 @@ class AuditLogger:
             event_data['timestamp'] = datetime.now().isoformat()
         
         # Convert to JSON string
-        log_entry = json.dumps(event_data, ensure_ascii=False)
+        log_entry = json.dumps(self._mask_sensitive_data(event_data), ensure_ascii=False)
         
         # Log to file
         self.logger.info(log_entry)
+        
+    def _mask_sensitive_data(self, data: dict) -> dict:
+        """Mask sensitive keys in log data"""
+        sensitive_keys = {'password', 'secret', 'key', 'token', 'auth'}
+        masked_data = data.copy()
+        
+        for key, value in data.items():
+            if key.lower() in sensitive_keys:
+                masked_data[key] = "***MASKED***"
+            elif isinstance(value, dict):
+                masked_data[key] = self._mask_sensitive_data(value)
+                
+        return masked_data
     
     def log_file_event(self, file_event):
         """

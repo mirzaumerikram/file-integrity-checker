@@ -7,7 +7,7 @@ import pytest
 from pathlib import Path
 import tempfile
 import os
-from src.core.hash_engine import (
+from core.hash_engine import (
     HashEngine, 
     HashAlgorithm, 
     calculate_md5, 

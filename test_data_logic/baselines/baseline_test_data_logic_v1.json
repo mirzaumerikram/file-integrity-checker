@@ -1,0 +1,27 @@
+{
+  "content": {
+    "metadata": {
+      "created_at": "2026-02-13T22:22:22.929960",
+      "algorithm": "SHA256",
+      "folder_path": "C:\\Users\\mzees\\OneDrive\\Desktop\\File Integrity Checker\\test_data_logic",
+      "file_count": 2,
+      "total_size_bytes": 48,
+      "version": 1
+    },
+    "snapshots": {
+      "baselines\\.key": {
+        "path": "baselines\\.key",
+        "hash": "3d5a9738eaa278767848e331aa16ddcd22f17e09ffaebbc6b23111383fe6e579",
+        "size": 32,
+        "modified_time": 1771003342.8837984
+      },
+      "subdir\\target.txt": {
+        "path": "subdir\\target.txt",
+        "hash": "bf573149b23303cac63c2a359b53760d919770c5d070047e76de42e2184f1046",
+        "size": 16,
+        "modified_time": 1771003342.8826966
+      }
+    }
+  },
+  "signature": "2da9bccf375a9278dc57306d335653380b53164dcff186b76dd70195ec99682d"
+}

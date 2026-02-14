@@ -11,8 +11,8 @@ This module watches a folder for file system events and detects:
 
 import time
 from pathlib import Path
-from typing import Optional, Callable, Set
-from queue import Queue
+from typing import Optional, Callable, Set, Any
+from queue import Queue, Empty
 from threading import Thread, Event
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler, FileSystemEvent
@@ -62,31 +62,21 @@ class FileEvent:
 
 
 class FileMonitorHandler(FileSystemEventHandler):
-    """Handles file system events from watchdog"""
+    """
+    Lightweight handler for file system events from watchdog.
+    Just queues the raw event for processing.
+    """
     
-    def __init__(
-        self, 
-        event_queue: Queue,
-        hash_engine: HashEngine,
-        threat_analyzer: ThreatAnalyzer,
-        baseline_hashes: dict,
-        ignore_patterns: Set[str]
-    ):
+    def __init__(self, event_queue: Queue, ignore_patterns: Set[str]):
         """
         Initialize event handler
         
         Args:
-            event_queue: Queue to put events into
-            hash_engine: Hash engine for calculating file hashes
-            threat_analyzer: Threat analyzer for security assessment
-            baseline_hashes: Dictionary of baseline hashes {relative_path: hash}
+            event_queue: Queue to put raw events into
             ignore_patterns: Set of patterns to ignore
         """
         super().__init__()
         self.event_queue = event_queue
-        self.hash_engine = hash_engine
-        self.threat_analyzer = threat_analyzer
-        self.baseline_hashes = baseline_hashes
         self.ignore_patterns = ignore_patterns
     
     def _should_ignore(self, file_path: Path) -> bool:
@@ -97,147 +87,23 @@ class FileMonitorHandler(FileSystemEventHandler):
         return False
     
     def on_created(self, event: FileSystemEvent):
-        """Handle file creation"""
-        if event.is_directory:
-            return
-        
-        file_path = Path(event.src_path)
-        
-        if self._should_ignore(file_path):
-            return
-        
-        try:
-            # Calculate hash of new file
-            new_hash = self.hash_engine.calculate_hash_quick(file_path)
+        if not event.is_directory and not self._should_ignore(Path(event.src_path)):
+            self.event_queue.put(('created', event))
             
-            # Analyze threat
-            threat = self.threat_analyzer.analyze_file_event(
-                file_path, 
-                'created',
-                new_hash=new_hash
-            )
-            
-            # Create event
-            file_event = FileEvent(
-                event_type=EventType.FILE_CREATED,
-                file_path=file_path,
-                timestamp=datetime.now(),
-                new_hash=new_hash,
-                threat_assessment=threat
-            )
-            
-            self.event_queue.put(file_event)
-            
-        except Exception as e:
-            print(f"Error processing created file {file_path}: {e}")
-    
     def on_modified(self, event: FileSystemEvent):
-        """Handle file modification"""
-        if event.is_directory:
-            return
-        
-        file_path = Path(event.src_path)
-        
-        if self._should_ignore(file_path):
-            return
-        
-        try:
-            # Calculate new hash
-            new_hash = self.hash_engine.calculate_hash_quick(file_path)
+        if not event.is_directory and not self._should_ignore(Path(event.src_path)):
+            self.event_queue.put(('modified', event))
             
-            # Get baseline hash if exists
-            # Note: This is a simplified version - in real implementation,
-            # we'd need to track the monitored folder root
-            old_hash = self.baseline_hashes.get(file_path.name)
-            
-            # Determine if this is an integrity violation
-            event_type = EventType.FILE_MODIFIED
-            if old_hash and old_hash != new_hash:
-                event_type = EventType.INTEGRITY_VIOLATION
-            
-            # Analyze threat
-            threat = self.threat_analyzer.analyze_file_event(
-                file_path,
-                'modified',
-                old_hash=old_hash,
-                new_hash=new_hash
-            )
-            
-            # Create event
-            file_event = FileEvent(
-                event_type=event_type,
-                file_path=file_path,
-                timestamp=datetime.now(),
-                old_hash=old_hash,
-                new_hash=new_hash,
-                threat_assessment=threat
-            )
-            
-            self.event_queue.put(file_event)
-            
-        except Exception as e:
-            print(f"Error processing modified file {file_path}: {e}")
-    
     def on_deleted(self, event: FileSystemEvent):
-        """Handle file deletion"""
-        if event.is_directory:
-            return
-        
-        file_path = Path(event.src_path)
-        
-        if self._should_ignore(file_path):
-            return
-        
-        try:
-            # Analyze threat
-            threat = self.threat_analyzer.analyze_file_event(
-                file_path,
-                'deleted'
-            )
+        if not event.is_directory and not self._should_ignore(Path(event.src_path)):
+            self.event_queue.put(('deleted', event))
             
-            # Create event
-            file_event = FileEvent(
-                event_type=EventType.FILE_DELETED,
-                file_path=file_path,
-                timestamp=datetime.now(),
-                threat_assessment=threat
-            )
-            
-            self.event_queue.put(file_event)
-            
-        except Exception as e:
-            print(f"Error processing deleted file {file_path}: {e}")
-    
     def on_moved(self, event: FileSystemEvent):
-        """Handle file move/rename"""
-        if event.is_directory:
-            return
-        
-        src_path = Path(event.src_path)
-        dest_path = Path(event.dest_path)
-        
-        if self._should_ignore(src_path) or self._should_ignore(dest_path):
-            return
-        
-        try:
-            # Analyze threat
-            threat = self.threat_analyzer.analyze_file_event(
-                dest_path,
-                'moved'
-            )
-            
-            # Create event
-            file_event = FileEvent(
-                event_type=EventType.FILE_MOVED,
-                file_path=dest_path,
-                timestamp=datetime.now(),
-                threat_assessment=threat
-            )
-            
-            self.event_queue.put(file_event)
-            
-        except Exception as e:
-            print(f"Error processing moved file {src_path} -> {dest_path}: {e}")
+        if not event.is_directory:
+            src = Path(event.src_path)
+            dest = Path(event.dest_path)
+            if not self._should_ignore(src) and not self._should_ignore(dest):
+                self.event_queue.put(('moved', event))
 
 
 class FileMonitor:
@@ -261,7 +127,9 @@ class FileMonitor:
         self.threat_analyzer = ThreatAnalyzer()
         self.ignore_patterns = ignore_patterns or set()
         
-        self.event_queue = Queue()
+        # internal queue holds raw events: (type_str, watchdog_event)
+        self.raw_event_queue: Queue = Queue()
+        
         self.observer: Optional[Observer] = None
         self.stop_event = Event()
         self.callback: Optional[Callable] = None
@@ -289,16 +157,13 @@ class FileMonitor:
         if not folder_path.is_dir():
             raise ValueError(f"Path is not a directory: {folder_path}")
         
-        self.monitored_folder = folder_path
+        self.monitored_folder = folder_path.resolve()
         self.baseline_hashes = baseline_hashes or {}
         self.callback = event_callback
         
-        # Create event handler
+        # Create lightweight event handler
         event_handler = FileMonitorHandler(
-            self.event_queue,
-            self.hash_engine,
-            self.threat_analyzer,
-            self.baseline_hashes,
+            self.raw_event_queue,
             self.ignore_patterns
         )
         
@@ -329,22 +194,102 @@ class FileMonitor:
         return self.observer is not None and self.observer.is_alive()
     
     def _process_events(self):
-        """Process events from queue (runs in separate thread)"""
+        """Process raw events from queue (runs in separate thread)"""
         while not self.stop_event.is_set():
             try:
-                # Get event from queue (with timeout to allow checking stop_event)
-                if not self.event_queue.empty():
-                    event = self.event_queue.get(timeout=0.1)
-                    
-                    # Call callback if provided
-                    if self.callback:
-                        self.callback(event)
-                else:
-                    time.sleep(0.1)
-                    
+                # Get raw event from queue
+                try:
+                    event_type_str, raw_event = self.raw_event_queue.get(timeout=0.1)
+                except Empty:
+                    continue
+                
+                # Process the event
+                self._handle_event(event_type_str, raw_event)
+                
             except Exception as e:
-                print(f"Error processing event: {e}")
-    
+                print(f"Error in processing loop: {e}")
+
+    def _handle_event(self, event_type_str: str, raw_event: FileSystemEvent):
+        """Handle a single raw event with full analysis"""
+        try:
+            timestamp = datetime.now()
+            
+            if event_type_str == 'moved':
+                file_path = Path(raw_event.dest_path)
+            else:
+                file_path = Path(raw_event.src_path)
+
+            # Analyze based on type
+            file_event: Optional[FileEvent] = None
+            
+            if event_type_str == 'created':
+                new_hash = self.hash_engine.calculate_hash_quick(file_path)
+                threat = self.threat_analyzer.analyze_file_event(
+                    file_path, 'created', new_hash=new_hash
+                )
+                file_event = FileEvent(
+                    EventType.FILE_CREATED, file_path, timestamp,
+                    new_hash=new_hash, threat_assessment=threat
+                )
+
+            elif event_type_str == 'modified':
+                new_hash = self.hash_engine.calculate_hash_quick(file_path)
+                
+
+
+                # Correctly resolve relative path for baseline lookup
+                try:
+                    relative_path = str(file_path.absolute().relative_to(self.monitored_folder))
+                except ValueError:
+                    # Should not happen if monitoring is correct, but fallback safely
+                    relative_path = file_path.name
+
+                old_hash = self.baseline_hashes.get(relative_path)
+                
+                final_type = EventType.FILE_MODIFIED
+                if old_hash and old_hash != new_hash:
+                    final_type = EventType.INTEGRITY_VIOLATION
+                
+                threat = self.threat_analyzer.analyze_file_event(
+                    file_path, 'modified', old_hash=old_hash, new_hash=new_hash
+                )
+                file_event = FileEvent(
+                    final_type, file_path, timestamp,
+                    old_hash=old_hash, new_hash=new_hash, threat_assessment=threat
+                )
+
+            elif event_type_str == 'deleted':
+                # Try to resolve relative path to check if it was a baselined file
+                old_hash = None
+                try:
+                    abs_path = file_path.absolute()
+                    relative_path = str(abs_path.relative_to(self.monitored_folder))
+                    old_hash = self.baseline_hashes.get(relative_path)
+                except ValueError:
+                    pass
+
+                threat = self.threat_analyzer.analyze_file_event(
+                    file_path, 'deleted', old_hash=old_hash
+                )
+                file_event = FileEvent(
+                    EventType.FILE_DELETED, file_path, timestamp,
+                    old_hash=old_hash, threat_assessment=threat
+                )
+
+            elif event_type_str == 'moved':
+                threat = self.threat_analyzer.analyze_file_event(file_path, 'moved')
+                file_event = FileEvent(
+                    EventType.FILE_MOVED, file_path, timestamp,
+                    threat_assessment=threat
+                )
+
+            # Dispatch if event was created
+            if file_event and self.callback:
+                self.callback(file_event)
+
+        except Exception as e:
+            print(f"Error handling event {event_type_str} for {raw_event.src_path}: {e}")
+
     def get_statistics(self) -> dict:
         """Get monitoring statistics"""
         return {

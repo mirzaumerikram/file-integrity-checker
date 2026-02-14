@@ -144,12 +144,13 @@ class HashEngine:
             
         Returns:
             True if hash matches, False otherwise
+            
+        Raises:
+            FileNotFoundError, PermissionError, IOError: If file access fails
         """
-        try:
-            actual_hash = self.calculate_hash_quick(file_path)
-            return actual_hash.lower() == expected_hash.lower()
-        except Exception:
-            return False
+        # Let exceptions propagate so caller knows why verification failed
+        actual_hash = self.calculate_hash_quick(file_path)
+        return actual_hash.lower() == expected_hash.lower()
     
     def get_algorithm_info(self) -> dict:
         """

@@ -220,6 +220,46 @@ class MainWindow(ctk.CTk):
                 f"Selected folder: {Path(folder).name}",
                 "INFO"
             )
+            
+            # Auto-load existing baseline
+            try:
+                latest_baseline = self.baseline_manager.get_latest_baseline(self.monitored_folder)
+                if latest_baseline:
+                    metadata, snapshots = self.baseline_manager._load_baseline(latest_baseline)
+                    self.baseline_hashes = {snap.path: snap.hash for snap in snapshots.values()}
+                    
+                    self.activity_feed.add_event(
+                        "BASELINE_LOADED",
+                        f"Loaded existing baseline (v{metadata.version}) with {len(snapshots)} files",
+                        "INFO"
+                    )
+                else:
+                    self.baseline_hashes = {}
+                    self.activity_feed.add_event(
+                        "NO_BASELINE",
+                        "No existing baseline found. Create one to detect changes.",
+                        "WARNING"
+                    )
+            except Exception as e:
+                # Show critical alert for baseline failure (likely tampering)
+                self.after(0, lambda: self._show_alert_dialog(
+                    "Baseline Load Error",
+                    f"Failed to load baseline: {e}",
+                    "CRITICAL"
+                ))
+                self._show_error(f"Error loading baseline: {e}")
+                self.baseline_hashes = {}
+    
+    def _show_alert_dialog(self, title, message, severity):
+        """Show a generic alert dialog"""
+        AlertDialog(
+            self,
+            title=title,
+            message=message,
+            severity=severity,
+            file_path=Path("BASELINE_DB"),
+            recommendations=["Check for unauthorized modifications", "Delete invalid baseline and recreate"]
+        )
     
     def _on_algorithm_changed(self, choice: str):
         """Handle algorithm selection change"""
